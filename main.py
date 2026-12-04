@@ -142,6 +142,8 @@ def _get_frontend_dist_dirs() -> list[str]:
 
     return [d for d in dirs if os.path.exists(d)]
 
+def get_frontend_entry_data():
+    return {"url": get_frontend_entry()}
 
 def get_frontend_entry():
     for dist_dir in _get_frontend_dist_dirs():
@@ -174,7 +176,7 @@ def get_frontend_entry():
     except Exception as e:
         print(f"Failed to fetch frontend from GitHub: {e}")
 
-    return {"url": "http://localhost:5173"}
+    return {"url": "http://localhost:5555"}
 
 
 def _read_cli_value(flag, default=""):
@@ -692,7 +694,8 @@ class Api:
 
             def log_message(self, format, *args): pass
 
-        self.emergency_port = random.randint(18000, 19000)
+        #self.emergency_port = random.randint(18000, 19000)
+        self.emergency_port = 5555
         def _run():
             try:
                 server = ThreadingHTTPServer(('127.0.0.1', self.emergency_port), SafeModeHandler)
@@ -1290,7 +1293,7 @@ class Api:
                 html = fe["html"].replace("<head>", f"<head>{injected_script}", 1)
                 win_kwargs["html"] = html
             else:
-                base = fe["url"] if fe else "http://localhost:5173"
+                base = fe["url"] if fe else "http://localhost:5555"
                 sep = "&" if "?" in base else "?"
                 win_kwargs["url"] = f"{base}{sep}window=biome_confirm&biome={biome}"
 
@@ -1331,6 +1334,7 @@ class Api:
         self._biome_confirm_evt.set()
 
     def apply_update(self, download_url: str, version: str = ""):
+        if not getattr(sys, "frozen", False): return False
         if self._tracker:
             def _do_update():
                 try:
@@ -1343,6 +1347,7 @@ class Api:
         return False
 
     def check_for_updates(self):
+        if not getattr(sys, "frozen", False): return False
         if not self._tracker:
             return False
 
@@ -1356,6 +1361,7 @@ class Api:
         return True
 
     def get_update_available(self):
+        if not getattr(sys, "frozen", False): return None
         if not self._tracker:
             return None
         try:
@@ -1412,8 +1418,7 @@ class Api:
          return "No tracker"
 
     def _get_frontend_url(self):
-         res = get_frontend_entry()
-         return res["url"] if res else "http://localhost:5173"
+         return get_frontend_entry()
 
     def _open_recorder(self, mode: str = "obby"):
          fe = get_frontend_entry()
@@ -1578,15 +1583,17 @@ def launch_app(api_class, tracker=None):
     tracker.on_merchant_cache_event = api._on_merchant_cache_event
 
     fe = get_frontend_entry()
+    if not getattr(sys, "frozen", False):api._setup_emergency_server()
     win_args = {
         "title": f"Coteab Macro {current_version}",
         "js_api": api,
         "width": 985, "height": 550,
         "min_size": (550, 500),
-        "resizable": True, "frameless": False
+        "resizable": True, "frameless": False,
+        "url": f"http://127.0.0.1:{api.emergency_port}/index.html"
     }
     if fe and "html" in fe: win_args["html"] = fe["html"]
-    else: win_args["url"] = fe["url"] if fe else "http://localhost:5173"
+    else: win_args["url"] = fe["url"] if fe else "http://localhost:5555"
 
     window = webview.create_window(**win_args)
     api.set_window(window)
@@ -1673,19 +1680,22 @@ def main():
 
     tracker = None
     api = Api(tracker=None)
-    api._setup_emergency_server()
+    if not getattr(sys, "frozen", False): api._setup_emergency_server()
     api._setup_emergency_hotkey()
     try:
         fe = get_frontend_entry()
+        api._setup_emergency_hotkey()
         win_args = {
             "title": f"Coteab Macro {current_version}",
             "js_api": api,
             "width": 985, "height": 550,
             "min_size": (550, 500),
             "resizable": True, "frameless": False,
+            "url": f"http://127.0.0.1:{api.emergency_port}/index.html"
         }
-        if "html" in fe: win_args["html"] = fe["html"]
-        else: win_args["url"] = fe["url"]
+        if getattr(sys, "frozen", False):
+            if "html" in fe: win_args["html"] = fe["html"]
+            else: win_args["url"] = fe["url"]
 
         window = webview.create_window(**win_args)
         api._window = window
@@ -1694,6 +1704,26 @@ def main():
             try:
                 from biome_tracker.core import BiomeTracker
                 tracker = BiomeTracker()
+                if not getattr(sys, "frozen", False): #if we are running in py mode set the icon
+                    file_r = str(f"{Path(__file__).parent}/lib/official_release.ico")
+                    try:
+                        hwnd = win32gui.FindWindow(None, window.title)
+
+                        if not hwnd:
+                            print(f"Could not find window: {window.title}")
+                        else:
+                            icon_path  = os.path.abspath(file_r)
+                            if os.path.exists(icon_path):
+                                print(f"IconSet! {icon_path}")
+                                icon_big   = win32gui.LoadImage(0,icon_path,win32con.IMAGE_ICON,32,32,win32con.LR_LOADFROMFILE)
+                                if icon_big:
+                                    win32api.SendMessage(hwnd,win32con.WM_SETICON,win32con.ICON_BIG,icon_big)
+                                icon_small = win32gui.LoadImage(0,icon_path,win32con.IMAGE_ICON,16,16,win32con.LR_LOADFROMFILE)
+                                if icon_small:
+                                    win32api.SendMessage(hwnd,win32con.WM_SETICON,win32con.ICON_SMALL,icon_small)
+                    except:
+                        print("problem setting Coteab icon, using defaults!", type="Exception")
+
                 tracker.debug_mode = debug_mode
                 canonical = _read_cli_value("--coteab-target", "CoteabMacro.exe")
                 old_pid_raw = _read_cli_value("--coteab-old-pid", "")
